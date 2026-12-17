@@ -1,5 +1,5 @@
 
--- VIEW: results_with_useful_info
+-- VIEW 1
 
 CREATE OR REPLACE VIEW results_with_useful_info AS
 
@@ -21,17 +21,14 @@ SELECT
     d.dob,
     d.nationality,
 
-    -- Driver standings
-    ds.position AS driver_standings,
-
+    -- Driver championship standings
+    ds.position AS driver_standing,
     -- Constructor information
     co.name AS constructor_name,
-
     -- Circuit information
     c.name AS circuit_name,
     c.country AS circuit_country,
-
-    -- Original race results
+    -- Race result information
     r.grid AS starting_position,
     r.position,
     r.positionOrder,
@@ -39,7 +36,15 @@ SELECT
     r.milliseconds,
     r.points,
     r.statusId,
-    s.status
+    s.status,
+
+    -- Positions gained/lost
+    CASE
+        WHEN s.status = 'Finished'
+          OR s.status LIKE '+%'
+        THEN r.grid - r.positionOrder
+        ELSE NULL
+    END AS positions_gained,
 
 FROM results AS r
 
@@ -63,20 +68,47 @@ JOIN status AS s
     ON r.statusId = s.statusId;
 
 
--- VIEW: results_with_features
+-- VIEW 2
+
+CREATE OR REPLACE VIEW race_average_times AS
+
+SELECT
+    raceId,
+    AVG(milliseconds) AS avg_race_finishing_time
+FROM results
+WHERE milliseconds IS NOT NULL
+GROUP BY raceId;
+
+
+-- MAIN VIEW to give to python
 
 CREATE OR REPLACE VIEW results_with_features AS
 
 SELECT
-    *,
 
-    -- Feature 1: Driver age at the time of race
+    raceId,
+    driverId,
+
+    -- Feature 1: Driver age
     TIMESTAMPDIFF(YEAR, dob, race_date) AS driver_age,
 
-    -- Feature 2: Driver standings in championship
+    -- Feature 2: Driver championship standing
     driver_standing,
 
-    -- Feature 3: Starting position in this race
+    -- Feature 3: Starting grid position
     starting_position
 
-FROM results_with_useful_info;
+    -- Feature 4: Average positions gained/lost
+    -- by this driver in previous races
+    AVG(positions_gained) OVER (
+        PARTITION BY driverId
+        ORDER BY race_date, raceId
+    ) AS avg_positions_gained
+
+    -- Feature 5: Finishing time relative to race average
+    (f.milliseconds / rat.avg_race_finishing_time) * 100
+      AS relative_finishing_time
+
+FROM results_with_useful_info AS f
+LEFT JOIN race_average_times AS rat
+  ON f.raceId = rat.raceId;
