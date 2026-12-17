@@ -103,6 +103,7 @@ CREATE OR REPLACE VIEW results_with_features AS
 SELECT
   f.raceId,
   driverId,
+  f.race_date,
 
   -- Feature 1: Driver age
   TIMESTAMPDIFF(YEAR, dob, race_date) AS driver_age,
@@ -147,10 +148,15 @@ SELECT
 
   -- Feature 6: Circuit country == driver nationality?
   CASE
-    WHEN circuit_country = nationality THEN 1
+    WHEN EXISTS (
+        SELECT 1
+        FROM nationality_country_map AS ncm
+        WHERE ncm.nationality = f.nationality
+          AND ncm.circuit_country = f.circuit_country
+    )
+    THEN 1
     ELSE 0
   END AS racing_in_home_country,
-
   -- Feature 7: Number of races driver has participated in
   COUNT(*) OVER (
     PARTITION BY f.driverId

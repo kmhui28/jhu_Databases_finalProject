@@ -211,3 +211,11 @@ CREATE TABLE circuit_details (
     CHECK (yearClosed IS NULL OR yearClosed >= yearOpen),
     FOREIGN KEY (circuitId) REFERENCES circuits(circuitId)
 );
+
+DROP TABLE IF EXISTS nationality_country_map;
+
+CREATE TABLE nationality_country_map (
+    nationality VARCHAR(50),
+    circuit_country VARCHAR(50),
+    PRIMARY KEY (nationality, circuit_country)
+);
