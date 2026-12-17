@@ -21,8 +21,30 @@ SELECT
   d.dob,
   d.nationality,
 
-  -- Driver championship standings
-  ds.position AS driver_standing,
+-- Driver championship standings
+  (
+    SELECT prev_ds.position
+    FROM driver_standings AS prev_ds
+    JOIN races AS prev_ra
+        ON prev_ds.raceId = prev_ra.raceId
+    WHERE prev_ds.driverId = r.driverId
+      AND prev_ra.year = ra.year
+      AND prev_ra.round < ra.round
+    ORDER BY prev_ra.round DESC
+    LIMIT 1
+) AS driver_standing,
+
+(
+    SELECT prev_ds.points
+    FROM driver_standings AS prev_ds
+    JOIN races AS prev_ra
+        ON prev_ds.raceId = prev_ra.raceId
+    WHERE prev_ds.driverId = r.driverId
+      AND prev_ra.year = ra.year
+      AND prev_ra.round < ra.round
+    ORDER BY prev_ra.round DESC
+    LIMIT 1
+) AS season_points,
   -- Constructor information
   co.name AS constructor_name,
   -- Circuit information
@@ -51,7 +73,6 @@ JOIN drivers AS d ON r.driverId = d.driverId
 JOIN races AS ra ON r.raceId = ra.raceId
 JOIN circuits AS c ON ra.circuitId = c.circuitId
 JOIN constructors AS co ON r.constructorId = co.constructorId
-LEFT JOIN driver_standings AS ds ON r.raceId = ds.raceId AND r.driverId = ds.driverId
 JOIN status AS s ON r.statusId = s.statusId;
 
 
@@ -71,7 +92,7 @@ CREATE OR REPLACE VIEW circuit_characteristic_stats AS
 
 SELECT
   STDDEV_POP(turns) AS turns_stddev,
-  STDDEV_POP(km) AS km_stddev
+  STDDEV_POP(length) AS length_stddev
 FROM circuit_details;
 
 
@@ -80,28 +101,49 @@ FROM circuit_details;
 CREATE OR REPLACE VIEW results_with_features AS
 
 SELECT
-  raceId,
+  f.raceId,
   driverId,
 
   -- Feature 1: Driver age
   TIMESTAMPDIFF(YEAR, dob, race_date) AS driver_age,
 
-  -- Feature 2: Driver championship standing
-  driver_standing,
+  -- Feature 2a: Driver championship standing
+  f.driver_standing,
+
+  -- Feature 2b: Season Points
+  f.season_points, 
 
   -- Feature 3: Starting grid position
-  starting_position,
+  f.starting_position,
 
   -- Feature 4: Average positions gained/lost
   -- by this driver in previous races
   AVG(positions_gained) OVER (
     PARTITION BY driverId
     ORDER BY race_date, raceId
+    ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
   ) AS avg_positions_gained,
 
   -- Feature 5: Finishing time relative to race average
-  (f.milliseconds / rat.avg_race_finishing_time) * 100
-    AS relative_finishing_time,
+  (
+    SELECT AVG(
+        (prev_r.milliseconds / prev_avg.avg_race_finishing_time) * 100
+    )
+    FROM results AS prev_r
+    JOIN races AS prev_ra
+        ON prev_r.raceId = prev_ra.raceId
+    JOIN race_average_times AS prev_avg
+        ON prev_r.raceId = prev_avg.raceId
+    WHERE prev_r.driverId = f.driverId
+      AND (
+          prev_ra.year < f.year
+          OR (
+              prev_ra.year = f.year
+              AND prev_ra.round < f.round
+          )
+      )
+      AND prev_r.milliseconds IS NOT NULL
+) AS relative_finishing_time,
 
   -- Feature 6: Circuit country == driver nationality?
   CASE
@@ -135,18 +177,20 @@ SELECT
       AND (h.race_date, h.raceId) < (f.race_date, f.raceId)
   ) AS avg_positions_gained_similar_turns,
   
-  -- Feature 10: Average positions gained by this driver
-  -- at circuits with similar length (length +- stddev)
+  -- Feature 10
   (
     SELECT AVG(h.positions_gained)
     FROM results_with_useful_info AS h
     JOIN circuit_details AS hc ON h.circuitId = hc.circuitId
     WHERE h.driverId = f.driverId
-      AND ABS(hc.km - cd.km) <= ccs.km_stddev
+      AND ABS(hc.length - cd.length) <= ccs.length_stddev
       AND (h.race_date, h.raceId) < (f.race_date, f.raceId)
-  ) AS avg_positions_gained_similar_length
+  ) AS avg_positions_gained_similar_length,
+
+  -- Target Value
+  f.positionOrder AS finalPosition
 
 FROM results_with_useful_info AS f
-LEFT JOIN race_average_times AS rat ON f.raceId = rat.raceId
-JOIN circuit_details AS cd ON f.circuitId = cd.circuitId
+JOIN circuit_details AS cd
+    ON f.circuitId = cd.circuitId
 CROSS JOIN circuit_characteristic_stats AS ccs;
