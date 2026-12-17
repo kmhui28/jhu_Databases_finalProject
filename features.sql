@@ -97,7 +97,7 @@ SELECT
   AVG(positions_gained) OVER (
     PARTITION BY driverId
     ORDER BY race_date, raceId
-  ) AS avg_positions_gained
+  ) AS avg_positions_gained,
 
   -- Feature 5: Finishing time relative to race average
   (f.milliseconds / rat.avg_race_finishing_time) * 100
@@ -111,15 +111,15 @@ SELECT
 
   -- Feature 7: Number of races driver has participated in
   COUNT(*) OVER (
-    PARTITION BY driverId
-    ORDERY BY race_date, raceId
+    PARTITION BY f.driverId
+    ORDER BY race_date, raceId
     ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
-  ) AS total_races_participated
+  ) AS total_races_participated,
 
   -- Feature 8: Number of races at this circuit this
   -- driver has participated in
   COUNT(*) OVER (
-    PARTITION BY driverId, circuitId
+    PARTITION BY f.driverId, f.circuitId
     ORDER BY race_date, raceId
     ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
   ) AS races_by_driver_at_circuit,
@@ -131,7 +131,7 @@ SELECT
     FROM results_with_useful_info AS h
     JOIN circuit_details AS hc ON h.circuitId = hc.circuitId
     WHERE h.driverId = f.driverId
-      AND ABS(hc.turns - cc.turns) <= css.turns_stddev
+      AND ABS(hc.turns - cd.turns) <= ccs.turns_stddev
       AND (h.race_date, h.raceId) < (f.race_date, f.raceId)
   ) AS avg_positions_gained_similar_turns,
   
@@ -142,7 +142,7 @@ SELECT
     FROM results_with_useful_info AS h
     JOIN circuit_details AS hc ON h.circuitId = hc.circuitId
     WHERE h.driverId = f.driverId
-      AND ABS(hc.km - cc.km) <= css.km_stddev
+      AND ABS(hc.km - cd.km) <= ccs.km_stddev
       AND (h.race_date, h.raceId) < (f.race_date, f.raceId)
   ) AS avg_positions_gained_similar_length
 
