@@ -1,0 +1,12 @@
+Feature,Importance
+racing_in_home_country,0.0016186019968962343
+races_by_driver_at_circuit,0.003927367255624654
+avg_positions_gained,0.008710938893060629
+driver_age,0.00903374409265091
+relative_finishing_time,0.010842828039480567
+total_races_participated,0.012236384274298302
+season_points,0.012394552670225446
+avg_positions_gained_similar_length,0.013560737677566647
+avg_positions_gained_similar_turns,0.014401414812514772
+driver_standing,0.0738043325690427
+starting_position,0.839469097718639

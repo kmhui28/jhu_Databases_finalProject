@@ -1,4 +1,8 @@
-
+"""
+This file is used to extract data from wikipedia files associated with each circuit. 
+The surface, length of the race, number of turns, date the circuit opened, date the circuit closed, 
+and the record lap time are all extracted. 
+"""
 import csv
 import json
 import re
@@ -8,13 +12,10 @@ import urllib.request
 
 from bs4 import BeautifulSoup
 
-# Wikipedia asks API users to identify themselves. Put your own contact here.
-USER_AGENT = "F1DatabaseCourseProject/1.0 (student project; your_email@example.com)"
+USER_AGENT = "F1DatabaseCourseProject/1.0"
 API = "https://en.wikipedia.org/w/api.php"
 
-# circuitIds you already filled in by hand; the script leaves them alone.
-SKIP_CIRCUIT_IDS = set()   # e.g. {7, 8}
-
+#Use redex to extract
 YEARS = re.compile(r"\((\d{4})\s*[\u2013\u2014\-]\s*(\d{4}|present)\)", re.I)
 ONE_YEAR = re.compile(r"\((\d{4})\)")
 KM = re.compile(r"(\d+(?:\.\d+)?)\s*km", re.I)
@@ -50,7 +51,9 @@ def new_layout(heading="", start=None, end=None):
 
 
 def parse_infobox(html):
-    """Return a list of layout dicts found in the first infobox."""
+    #This function is the main function to parse html of the wikipedia pages. 
+
+    #Locate infobox using library
     soup = BeautifulSoup(html, "html.parser")
     box = soup.find("table", class_="infobox")
 
@@ -68,7 +71,7 @@ def parse_infobox(html):
 
         cells = tr.find_all(["th", "td"], recursive=False)
 
-        # Layout heading: a single-cell row containing a year range
+        # Layout heading is a single row containing the year
         if len(cells) == 1:
             m = YEARS.search(text)
             m1 = ONE_YEAR.search(text)
@@ -85,7 +88,7 @@ def parse_infobox(html):
                 cur = new_layout(name, start, end)
                 layouts.append(cur)
                 continue
-
+        #Match with headings seen in test wikipedia page
         if re.match(r"^Opened\b", text, re.I):
             y = re.search(r"\d{4}", text)
             opened = int(y.group()) if y else None
@@ -152,11 +155,12 @@ def parse_infobox(html):
 
 def main():
     circuits = []
-
+    #Open ajoining csv and access each wikipedia page
     with open("circuits.csv", newline="", encoding="utf-8-sig") as f:
         for row in csv.DictReader(f):
             circuits.append((int(row["circuitId"]), row["name"], row["url"]))
 
+    #Save list of circuits that were unable to be extracted and need to be manually edited
     attention = []
 
     with open("circuit_layouts_review.csv", "w", newline="", encoding="utf-8") as rf, \
@@ -171,9 +175,6 @@ def main():
         ])
 
         for cid, name, url in circuits:
-
-            if cid in SKIP_CIRCUIT_IDS:
-                continue
 
             title = urllib.parse.unquote(
                 url.split("/wiki/", 1)[1].split("#")[0]
@@ -257,6 +258,7 @@ def main():
 
             print(cid, name, f"{len(kept)} kept / {len(layouts)} found")
 
+    #Write csv of circuits needing attention to alert manualentry
     with open("circuits_needing_attention.txt", "w", encoding="utf-8") as af:
         af.write("\n".join(attention))
 

@@ -5,6 +5,11 @@ from getpass import getpass
 import numpy as np
 import matplotlib.pyplot as plt
 
+from pathlib import Path
+from itertools import product
+from sklearn.impute import SimpleImputer
+from sklearn.pipeline import Pipeline
+
 from sklearn.linear_model import LinearRegression
 from sklearn.tree import DecisionTreeRegressor
 from sklearn.ensemble import (
@@ -12,27 +17,25 @@ from sklearn.ensemble import (
     GradientBoostingRegressor,
     ExtraTreesRegressor
 )
-from sklearn.impute import SimpleImputer
-from sklearn.pipeline import Pipeline
-from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+
+from sklearn.metrics import (
+    mean_absolute_error,
+    mean_squared_error,
+    r2_score
+)
 
 
 def connect():
-    # User Interaction: Get access to the connection information
+    #Ask user to input sql database connection
     print("Please enter your SQL database connection information.")
 
     username = input("Username: ")
     password = getpass("Password: ")
     host = input("Database host: ")
-    port = input("Database port (press Enter for 3306): ")
-
-    # Use default port if none is provided
-    if port == "":
-        port = 3306
-    else:
-        port = int(port)
-
     database = input("Database name: ")
+
+    #Set port
+    port = 3306
 
     # Create database connection
     connection_url = URL.create(
@@ -45,7 +48,8 @@ def connect():
     )
 
     engine = create_engine(connection_url)
-
+    
+    #grab mainview and export as dataframe
     try:
         query = """
             SELECT *
@@ -55,8 +59,6 @@ def connect():
         df = pd.read_sql(query, engine)
 
         print("\nSuccessfully imported dataset!")
-        print("\nFirst 5 rows:")
-        print(df.head())
 
         print("\nDataset dimensions:", df.shape)
 
@@ -69,93 +71,90 @@ def connect():
     finally:
         engine.dispose()
 
+
 def main():
+
+    #Import data from SQL as dataframe
     df = connect()
 
-    #define all the features being used
+    #Clean data, drop all rows missing target attribute final Position or race date
+    df = df.dropna(
+        subset=["finalPosition", "race_date"]
+    ).copy()
+
+    #Convert to date Time object
+    df["race_date"] = pd.to_datetime(df["race_date"])
+
+    df = df.sort_values(["race_date", "raceId"])
+
+    #Set Features
     features = [
-    "driver_age",
-    "driver_standing",
-    "season_points",
-    "starting_position",
-    "avg_positions_gained",
-    "relative_finishing_time",
-    "racing_in_home_country",
-    "total_races_participated",
-    "races_by_driver_at_circuit",
-    "avg_positions_gained_similar_turns",
-    "avg_positions_gained_similar_length"
+        "driver_age",
+        "driver_standing",
+        "season_points",
+        "starting_position",
+        "avg_positions_gained",
+        "relative_finishing_time",
+        "racing_in_home_country",
+        "total_races_participated",
+        "races_by_driver_at_circuit",
+        "avg_positions_gained_similar_turns",
+        "avg_positions_gained_similar_length"
     ]
 
-    # Target variable
+    #Set target
     target = "finalPosition"
 
-    # Check that all expected columns exist
-    required_columns = features + [target, "race_date"]
+    #Convert to numeric values
+    for feature in features:
+        df[feature] = pd.to_numeric(
+            df[feature],
+            errors="coerce"
+        )
 
-    missing_columns = [
-        col for col in required_columns if col not in df.columns
-    ]
+    df[target] = pd.to_numeric(
+        df[target],
+        errors="coerce"
+    )
 
-    if missing_columns:
-        raise ValueError(f"Missing columns in SQL view: {missing_columns}")
-    
-    # Convert date and numerical columns to appropriate types
-    df["race_date"] = pd.to_datetime(df["race_date"], errors="coerce")
-
-    for col in features + [target]:
-        df[col] = pd.to_numeric(df[col], errors="coerce")
-
-    # Remove observations without a target or race date
-    df = df.dropna(subset=[target, "race_date"]).copy()
-
-    # Sort races chronologically
-    df = df.sort_values("race_date").reset_index(drop=True)
-
-    print("\nDataset shape:", df.shape)
-    print("\nMissing values by feature:")
-    print(df[features].isnull().sum())
-
-    #Split data chronologically! 80% training and 20% testing
-
+    #Split data chronologically
     unique_dates = sorted(df["race_date"].unique())
 
-    split_index = int(len(unique_dates) * 0.80)
+    n_dates = len(unique_dates)
 
-    if split_index == 0 or split_index == len(unique_dates):
-        raise ValueError("Not enough unique race dates for a train/test split.")
+    #Set 70% training, 15% validation, and 15% test data, split by date
+    train_end = int(n_dates * 0.70)
+    validation_end = int(n_dates * 0.85)
 
-    split_date = unique_dates[split_index]
+    train_dates = unique_dates[:train_end]
+    validation_dates = unique_dates[train_end:validation_end]
+    test_dates = unique_dates[validation_end:]
 
-    train_df = df[df["race_date"] < split_date].copy()
-    test_df = df[df["race_date"] >= split_date].copy()
+    train_df = df[df["race_date"].isin(train_dates)].copy()
+    validation_df = df[df["race_date"].isin(validation_dates)].copy()
+    test_df = df[df["race_date"].isin(test_dates)].copy()
 
-    print("\nTraining observations:", len(train_df))
-    print("Testing observations:", len(test_df))
-    print("Testing begins:", split_date)
-
-    # Account for missing-values by using median as a starting point
+    #Confirm all features hold values
     usable_features = [
-        col for col in features
-        if train_df[col].notna().any()
+        feature for feature in features
+        if train_df[feature].notna().any()
     ]
-
-    removed_features = [
-        col for col in features
-        if col not in usable_features
-    ]
-    #Remove features if all training values are missing to guard against empty datasets
-    if removed_features:
-        print("\nFeatures removed because all training values are missing:")
-        print(removed_features)
 
     X_train = train_df[usable_features]
-    X_test = test_df[usable_features]
-
     y_train = train_df[target]
+
+    X_validation = validation_df[usable_features]
+    y_validation = validation_df[target]
+
+    X_test = test_df[usable_features]
     y_test = test_df[target]
 
-    #Run multiple machine learning models to find optimal model
+    #Create directory if not exists
+    output_dir = Path("model_results")
+    output_dir.mkdir(exist_ok=True)
+
+
+    #Set up training for 5 models with estimated values
     models = {
         "Linear Regression": LinearRegression(),
 
@@ -192,209 +191,559 @@ def main():
         )
     }
 
-
-    #Train all models and evaluate performance
-    results = []
+    
+    #Train 5 models
+    validation_results = {}
     trained_models = {}
+    validation_predictions = {}
+
+    models = {
+        "Linear Regression": LinearRegression(),
+
+        "Decision Tree": DecisionTreeRegressor(
+            max_depth=10,
+            min_samples_split=5,
+            min_samples_leaf=2,
+            random_state=42
+        ),
+
+        "Random Forest": RandomForestRegressor(
+            n_estimators=300,
+            max_depth=None,
+            min_samples_split=5,
+            min_samples_leaf=2,
+            random_state=42,
+            n_jobs=-1
+        ),
+
+        "Gradient Boosting": GradientBoostingRegressor(
+            n_estimators=200,
+            learning_rate=0.05,
+            max_depth=3,
+            random_state=42
+        ),
+
+        "Extra Trees": ExtraTreesRegressor(
+            n_estimators=300,
+            max_depth=None,
+            min_samples_split=5,
+            min_samples_leaf=2,
+            random_state=42,
+            n_jobs=-1
+        )
+    }
+
+    print("\nTRAINING FIVE MODELS...")
 
     for name, regressor in models.items():
 
-        # Create pipeline to handle missing values
-        model = Pipeline(steps=[
+        pipeline = Pipeline([
             ("imputer", SimpleImputer(strategy="median")),
-            ("regressor", regressor)
+            ("model", regressor)
         ])
 
-        # Train model
-        model.fit(X_train, y_train)
+        pipeline.fit(X_train, y_train)
 
-        # Generate predictions
-        predictions = model.predict(X_test)
+        predictions = pipeline.predict(X_validation)
 
-        # Calculate evaluation metrics
-        mae = mean_absolute_error(y_test, predictions)
-
-        rmse = np.sqrt(
-            mean_squared_error(y_test, predictions)
+        validation_predictions[name] = pd.Series(
+            predictions,
+            index=X_validation.index
         )
 
-        r2 = r2_score(y_test, predictions)
+        mae = mean_absolute_error(
+            y_validation,
+            predictions
+        )
 
-        # Store results
-        results.append({
-            "Model": name,
+        rmse = np.sqrt(
+            mean_squared_error(y_validation, predictions)
+        )
+
+        r2 = r2_score(
+            y_validation,
+            predictions
+        )
+
+        validation_results[name] = {
             "MAE": mae,
             "RMSE": rmse,
             "R2": r2
-        })
+        }
 
-        trained_models[name] = model
+        trained_models[name] = pipeline
+
+        print(f"{name}: MAE = {mae:.3f}")
 
 
-    #Compare model 
-    results_df = pd.DataFrame(results)
+    #Use Validation data to check
 
-    results_df = results_df.sort_values(
-        by="MAE",
-        ascending=True
+    validation_df_results = pd.DataFrame(
+        validation_results
+    ).T
+
+    validation_df_results.index.name = "Model"
+
+    validation_df_results = validation_df_results.sort_values(
+        "MAE"
     )
 
-    print("\nMODEL COMPARISON")
-    print(results_df.to_string(index=False))
+    #Report model comparison to user
+    print("\nVALIDATION MODEL COMPARISON")
+    print(validation_df_results)
+
+    best_model_name = validation_df_results.index[0]
+
+    print("\nBest model:", best_model_name)
 
 
-    #Compare against if we just kept assumption that starting position is maintained
+    # Compare observations against if starting_position was just maintained
 
-    baseline_mask = X_test["starting_position"].notna()
+    validation_baseline_mask = (
+        X_validation["starting_position"].notna()
+    )
 
-    baseline_predictions = X_test.loc[
-        baseline_mask, "starting_position"
+    validation_baseline_actual = y_validation.loc[
+        validation_baseline_mask
     ]
 
-    actual_positions = y_test.loc[baseline_mask]
+    validation_baseline_predictions = X_validation.loc[
+        validation_baseline_mask,
+        "starting_position"
+    ]
 
-    baseline_mae = mean_absolute_error(
-        actual_positions,
-        baseline_predictions
+    validation_baseline_mae = mean_absolute_error(
+        validation_baseline_actual,
+        validation_baseline_predictions
     )
 
-    print("\nCOMPARISON AGAINST STARTING GRID")
-    print(f"Starting Grid Baseline MAE: {baseline_mae:.2f}")
+    comparison_data = []
 
-    for name, model in trained_models.items():
+    for name in models:
 
-        model_predictions = model.predict(X_test)
-
-        model_predictions = pd.Series(
-            model_predictions,
-            index=X_test.index
-        ).loc[baseline_mask]
+        model_predictions = validation_predictions[name].loc[
+            validation_baseline_mask
+        ]
 
         model_mae = mean_absolute_error(
-            actual_positions,
+            validation_baseline_actual,
             model_predictions
         )
 
-        improvement = (
-            (baseline_mae - model_mae) / baseline_mae
+        percentage_improvement = (
+            (validation_baseline_mae - model_mae)
+            / validation_baseline_mae
         ) * 100
 
-        print(
-            f"{name}: MAE = {model_mae:.2f} "
-            f"({improvement:.2f}% improvement over baseline)"
+        comparison_data.append({
+            "Model": name,
+            "MAE": model_mae,
+            "Improvement (%)": percentage_improvement
+        })
+
+    comparison_df = pd.DataFrame(comparison_data)
+
+    comparison_df = comparison_df.sort_values(
+        "Improvement (%)",
+        ascending=True
+    )
+
+    #Report model performance relative to baseline to user
+    print("\nMODEL PERFORMANCE RELATIVE TO STARTING GRID")
+    print("Starting Grid Validation MAE:",
+          round(validation_baseline_mae, 4))
+    print(comparison_df)
+
+    
+    # Plot percentage improvement
+    fig, ax = plt.subplots(figsize=(9, 6))
+
+    bars = ax.bar(
+        comparison_df["Model"],
+        comparison_df["Improvement (%)"],
+        width=0.65
+    )
+
+    # Zero reference line
+    ax.axhline(
+        y=0,
+        color="black",
+        linewidth=1
+    )
+
+    # Add data labels
+    for bar, value in zip(
+        bars,
+        comparison_df["Improvement (%)"]
+    ):
+
+        if value >= 0:
+            label_y = value + 0.15
+            alignment = "bottom"
+        else:
+            label_y = value - 0.15
+            alignment = "top"
+
+        ax.text(
+            bar.get_x() + bar.get_width() / 2,
+            label_y,
+            f"{value:+.2f}%",
+            ha="center",
+            va=alignment,
+            fontsize=10
         )
 
-
-    #Plot Comparisons
-    plt.figure(figsize=(10, 6))
-
-    plt.bar(
-        results_df["Model"],
-        results_df["MAE"]
+    ax.set_ylabel(
+        "Improvement in MAE Relative to Starting Grid (%)"
     )
 
-    plt.axhline(
-        y=baseline_mae,
-        linestyle="--",
-        label="Starting Grid Baseline"
+    ax.set_title(
+        "Model Performance Relative to Starting Grid Baseline"
     )
 
-    plt.ylabel("Mean Absolute Error")
-    plt.xlabel("Machine Learning Model")
-    plt.title("Comparison of Model Performance")
-    plt.xticks(rotation=25, ha="right")
-    plt.legend()
+    ax.set_xticks(range(len(comparison_df)))
+    ax.set_xticklabels(
+        comparison_df["Model"],
+        rotation=20,
+        ha="right"
+    )
 
-    plt.tight_layout()
-    plt.show()
+    ax.grid(
+        axis="y",
+        alpha=0.25
+    )
+
+    # Set Bounds for centering of figure
+    min_value = comparison_df["Improvement (%)"].min()
+    max_value = comparison_df["Improvement (%)"].max()
+
+    ax.set_ylim(
+        min(-1, min_value - 1),
+        max(1, max_value + 1)
+    )
+
+    fig.tight_layout()
+
+    fig.savefig(
+        output_dir / "model_comparison.png",
+        dpi=300,
+        bbox_inches="tight"
+    )
+
+    plt.close(fig)
 
 
-    #Identify best model
-    best_model_name = results_df.iloc[0]["Model"]
 
-    best_model = trained_models[best_model_name]
+    print("\nFINE-TUNING BEST MODEL...")
 
-    print(f"Best Model: {best_model_name}")
-    print(f"MAE: {results_df.iloc[0]['MAE']:.2f}")
-    print(f"RMSE: {results_df.iloc[0]['RMSE']:.2f}")
-    print(f"R2: {results_df.iloc[0]['R2']:.3f}")
+    #Hold parameter grids for all possibilities
+    parameter_grids = {
+
+        "Linear Regression": [
+            {"fit_intercept": True},
+            {"fit_intercept": False}
+        ],
+
+        "Decision Tree": [
+            {
+                "max_depth": depth,
+                "min_samples_leaf": leaf
+            }
+            for depth, leaf in product(
+                [5, 10, 15, None],
+                [2, 5, 10]
+            )
+        ],
+
+        "Random Forest": [
+            {
+                "n_estimators": trees,
+                "max_depth": depth,
+                "min_samples_leaf": leaf
+            }
+            for trees, depth, leaf in product(
+                [200, 300],
+                [10, 20, None],
+                [2, 5]
+            )
+        ],
+
+        "Gradient Boosting": [
+            {
+                "n_estimators": trees,
+                "learning_rate": rate,
+                "max_depth": depth,
+                "min_samples_leaf": leaf
+            }
+            for trees, rate, depth, leaf in product(
+                [100, 200, 300],
+                [0.01, 0.05, 0.1],
+                [2, 3, 4],
+                [2, 5]
+            )
+        ],
+
+        "Extra Trees": [
+            {
+                "n_estimators": trees,
+                "max_depth": depth,
+                "min_samples_leaf": leaf
+            }
+            for trees, depth, leaf in product(
+                [200, 300],
+                [10, 20, None],
+                [2, 5]
+            )
+        ]
+    }
+
+    best_validation_mae = validation_results[
+        best_model_name
+    ]["MAE"]
+
+    best_parameters = None
+    best_pipeline = trained_models[best_model_name]
+
+    for parameters in parameter_grids[best_model_name]:
+
+        if best_model_name == "Linear Regression":
+
+            regressor = LinearRegression(**parameters)
+
+        elif best_model_name == "Decision Tree":
+
+            regressor = DecisionTreeRegressor(
+                random_state=42,
+                **parameters
+            )
+
+        elif best_model_name == "Random Forest":
+
+            regressor = RandomForestRegressor(
+                random_state=42,
+                n_jobs=-1,
+                **parameters
+            )
+
+        elif best_model_name == "Gradient Boosting":
+
+            regressor = GradientBoostingRegressor(
+                random_state=42,
+                **parameters
+            )
+
+        else:
+
+            regressor = ExtraTreesRegressor(
+                random_state=42,
+                n_jobs=-1,
+                **parameters
+            )
+
+        pipeline = Pipeline([
+            ("imputer", SimpleImputer(strategy="median")),
+            ("model", regressor)
+        ])
+
+        pipeline.fit(X_train, y_train)
+
+        predictions = pipeline.predict(X_validation)
+
+        mae = mean_absolute_error(
+            y_validation,
+            predictions
+        )
+
+        if mae < best_validation_mae:
+
+            best_validation_mae = mae
+            best_parameters = parameters
+            best_pipeline = pipeline
+
+    print("\nBEST MODEL RESULTS")
+    print("Selected model:", best_model_name)
+    print("Best parameters:", best_parameters)
+    print("Best validation MAE:", round(best_validation_mae, 4))
 
 
-    #Feature importance for each of our models
-    # Feature importance is available for tree-based models.
-    # Linear Regression uses coefficients instead.
+    #Retrain + validate on final model
 
-    tree_models = [
-        "Decision Tree",
-        "Random Forest",
-        "Gradient Boosting",
-        "Extra Trees"
-    ]
+    X_train_validation = pd.concat([
+        X_train,
+        X_validation
+    ])
 
-    for name in tree_models:
+    y_train_validation = pd.concat([
+        y_train,
+        y_validation
+    ])
 
-        model = trained_models[name]
+    final_model = best_pipeline
 
-        importances = model.named_steps[
-            "regressor"
-        ].feature_importances_
+    final_model.fit(
+        X_train_validation,
+        y_train_validation
+    )
+
+
+    #Evaluate on test set
+
+    test_predictions = final_model.predict(X_test)
+
+    test_mae = mean_absolute_error(
+        y_test,
+        test_predictions
+    )
+
+    test_rmse = np.sqrt(
+        mean_squared_error(y_test, test_predictions)
+    )
+
+    test_r2 = r2_score(
+        y_test,
+        test_predictions
+    )
+
+    print("\nFINAL TEST RESULTS")
+    print("Model:", best_model_name)
+    print("MAE:", round(test_mae, 4))
+    print("RMSE:", round(test_rmse, 4))
+    print("R2:", round(test_r2, 4))
+
+
+    # Feature importance graph
+
+    fitted_regressor = final_model.named_steps["model"]
+
+    if hasattr(fitted_regressor, "feature_importances_"):
 
         importance_df = pd.DataFrame({
             "Feature": usable_features,
-            "Importance": importances
-        }).sort_values(
-            by="Importance",
-            ascending=False
+            "Importance": fitted_regressor.feature_importances_
+        })
+
+        importance_df = importance_df.sort_values(
+            "Importance",
+            ascending=True
         )
 
-        print(f"\n{name} FEATURE IMPORTANCE")
-        print(importance_df.to_string(index=False))
+        #Report feature importance to the user
+        print("\nFINAL MODEL FEATURE IMPORTANCE")
+        print(importance_df.sort_values(
+            "Importance",
+            ascending=False
+        ))
 
-        plt.figure(figsize=(10, 6))
+        fig, ax = plt.subplots(figsize=(9, 6))
 
-        plt.barh(
+        ax.barh(
             importance_df["Feature"],
             importance_df["Importance"]
         )
 
-        plt.xlabel("Feature Importance")
-        plt.ylabel("Feature")
-        plt.title(f"{name}: Feature Importance")
-        plt.gca().invert_yaxis()
+        ax.set_xlabel("Feature Importance")
+        ax.set_title(
+            f"{best_model_name} Feature Importance"
+        )
 
-        plt.tight_layout()
-        plt.show()
+        ax.grid(axis="x", alpha=0.25)
+
+        fig.tight_layout()
+
+        fig.savefig(
+            output_dir / "feature_importance.png",
+            dpi=300,
+            bbox_inches="tight"
+        )
+
+        plt.close(fig)
+
+    else:
+        print(
+            "The selected model does not provide "
+            "built-in feature importance."
+        )
 
 
-    #Plot Actual vs. Predicted for selected model
+    #Compare against baseline
 
-    best_predictions = best_model.predict(X_test)
+    baseline_mask = X_test["starting_position"].notna()
 
-    plt.figure(figsize=(8, 6))
+    baseline_actual = y_test.loc[baseline_mask]
 
-    plt.scatter(
+    baseline_predictions = X_test.loc[
+        baseline_mask,
+        "starting_position"
+    ]
+
+    baseline_mae = mean_absolute_error(
+        baseline_actual,
+        baseline_predictions
+    )
+
+    model_predictions = pd.Series(
+        test_predictions,
+        index=X_test.index
+    ).loc[baseline_mask]
+
+    comparable_model_mae = mean_absolute_error(
+        baseline_actual,
+        model_predictions
+    )
+
+    improvement = (
+        (baseline_mae - comparable_model_mae)
+        / baseline_mae
+    ) * 100
+
+    print("\nFINAL BASELINE COMPARISON")
+    print("Starting grid MAE:", round(baseline_mae, 4))
+    print("Model MAE:", round(comparable_model_mae, 4))
+    print("Improvement over baseline:", round(improvement, 2), "%")
+
+
+    #Evaluate model plot actual vs. predicted
+    fig, ax = plt.subplots(figsize=(8, 7))
+
+    ax.scatter(
         y_test,
-        best_predictions,
-        alpha=0.4
+        test_predictions,
+        alpha=0.3,
+        s=18
     )
 
-    minimum = min(y_test.min(), best_predictions.min())
-    maximum = max(y_test.max(), best_predictions.max())
+    #Reference line of perfect prediction
+    minimum = min(y_test.min(), test_predictions.min())
+    maximum = max(y_test.max(), test_predictions.max())
 
-    plt.plot(
+    ax.plot(
         [minimum, maximum],
         [minimum, maximum],
-        linestyle="--"
+        linestyle="--",
+        linewidth=2,
+        label="Perfect prediction"
     )
 
-    plt.xlabel("Actual Finishing Position")
-    plt.ylabel("Predicted Finishing Position")
-    plt.title(f"Actual vs Predicted: {best_model_name}")
+    ax.set_xlabel("Actual Finishing Position")
+    ax.set_ylabel("Predicted Finishing Position")
 
-    plt.tight_layout()
-    plt.show()
+    ax.set_title(
+        f"Actual vs. Predicted Finishing Positions\n"
+        f"MAE = {test_mae:.2f}, R² = {test_r2:.3f}"
+    )
 
+    ax.legend()
+    ax.grid(alpha=0.25)
 
+    fig.tight_layout()
+
+    fig.savefig(
+        output_dir / "actual_vs_predicted.png",
+        dpi=300,
+        bbox_inches="tight"
+    )
+
+    plt.close(fig)
 
 if __name__ == "__main__":
     main()
