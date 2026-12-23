@@ -1,4 +1,6 @@
--- VIEW 1
+/* This file was used to create a view to be fed to predictions.py. Run this file after running both insert.sql files. 
+*/
+-- VIEW 1: Used to reduce repeated joining on tables
 
 CREATE OR REPLACE VIEW results_with_useful_info AS
 
@@ -59,7 +61,7 @@ SELECT
   r.statusId,
   s.status,
 
-  -- Positions gained/lost
+  -- Positions gained/lost: Calculate changes in positions gained and lost from status
   CASE
     WHEN s.status = 'Finished'
       OR s.status LIKE '+%'
@@ -75,7 +77,7 @@ JOIN constructors AS co ON r.constructorId = co.constructorId
 JOIN status AS s ON r.statusId = s.statusId;
 
 
--- VIEW 2
+-- VIEW 2: Create view for race_average_times to calculate the total average finishing times for all drivers in a race
 
 CREATE OR REPLACE VIEW race_average_times AS
 
@@ -85,7 +87,7 @@ WHERE milliseconds IS NOT NULL
 GROUP BY raceId;
 
 
--- VIEW 3
+-- VIEW 3: Create a view to calculate the characteristic stats to find the standard deviations
 
 CREATE OR REPLACE VIEW circuit_characteristic_stats AS
 
@@ -182,7 +184,8 @@ SELECT
       AND (h.race_date, h.raceId) < (f.race_date, f.raceId)
   ) AS avg_positions_gained_similar_turns,
   
-  -- Feature 10
+  -- Feature 10: Average positions gained by this driver at circuits
+  -- with similar length (length of circuit +- stddev)
   (
     SELECT AVG(h.positions_gained)
     FROM results_with_useful_info AS h
