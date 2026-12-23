@@ -1,4 +1,5 @@
---Create Tables correpsonding to each CSV!--
+--Create Tables correpsonding to each CSV! Run to add tables to database--
+--Circuit Details table and nationality corresponding map added since Part I--
 
 drop table IF EXISTS seasons;
 CREATE TABLE seasons (
