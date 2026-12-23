@@ -24,6 +24,7 @@ from sklearn.metrics import (
     r2_score
 )
 
+import joblib
 
 def connect():
     #Ask user to input sql database connection
@@ -585,6 +586,12 @@ def main():
         y_train_validation
     )
 
+    # Save final trained model for GUI
+
+    joblib.dump(
+        final_model,
+        output_dir / "best_model.joblib"
+    )
 
     #Evaluate on test set
 

@@ -92,7 +92,7 @@ CREATE OR REPLACE VIEW circuit_characteristic_stats AS
 
 SELECT
   STDDEV_POP(turns) AS turns_stddev,
-  STDDEV_POP(length) AS length_stddev
+  STDDEV_POP(km) AS length_stddev
 FROM circuit_details;
 
 
@@ -189,7 +189,7 @@ SELECT
     FROM results_with_useful_info AS h
     JOIN circuit_details AS hc ON h.circuitId = hc.circuitId
     WHERE h.driverId = f.driverId
-      AND ABS(hc.length - cd.length) <= ccs.length_stddev
+      AND ABS(hc.km - cd.km) <= ccs.length_stddev
       AND (h.race_date, h.raceId) < (f.race_date, f.raceId)
   ) AS avg_positions_gained_similar_length,
 
