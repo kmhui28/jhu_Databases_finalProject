@@ -1,4 +1,3 @@
-
 -- VIEW 1
 
 CREATE OR REPLACE VIEW results_with_useful_info AS
