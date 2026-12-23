@@ -1,4 +1,6 @@
-
+"""
+This file takes in the view created by SQL and trains 5 different machine learning models. It then selects the best model and tunes it's performance. 
+"""
 import pandas as pd
 from sqlalchemy import create_engine, URL
 from getpass import getpass
@@ -26,6 +28,10 @@ from sklearn.metrics import (
 
 import joblib
 
+"""
+Set up connection to the SQL database by asking for user inputs. Outputs a dataframe of the 11 features and the target
+value of final position to be used in machine learning. 
+"""
 def connect():
     #Ask user to input sql database connection
     print("Please enter your SQL database connection information.")
@@ -73,6 +79,10 @@ def connect():
         engine.dispose()
 
 
+"""
+Take in dataframe and execute training of 5 machine learning models, selection of best model, 
+best model tuning, and best model evaluation. 
+"""
 def main():
 
     #Import data from SQL as dataframe
