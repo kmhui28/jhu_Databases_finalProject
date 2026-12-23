@@ -1,3 +1,5 @@
+/* All insert statements for circuit_details table extracted from associated wikipedia pages. 
+*/
 insert into circuit_details values ( 1, 'Asphalt', 5.278, 14, 2021, NULL, '1:19.813' );
 insert into circuit_details values ( 1, 'Asphalt', 5.303, 16, 1996, 2020, '1:24.125' );
 insert into circuit_details values ( 2, NULL, 5.543, 15, 1999, NULL, '1:34.080' );
